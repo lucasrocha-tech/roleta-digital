@@ -1,0 +1,191 @@
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: sans-serif;
+    background: #171b38;
+    color: #fff;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 1.5rem 1rem 2rem;
+    gap: 1.2rem;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .content { display: flex; flex-direction: column; align-items: center; gap: 1.2rem; width: 100%; }
+
+  .logo-wrap { display: flex; justify-content: center; padding-top: 0.5rem; }
+  .logo-wrap svg { height: 48px; width: auto; }
+
+  .wheel-wrap { position: relative; width: 300px; height: 300px; }
+  .arrow { position: absolute; top: -16px; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 11px solid transparent; border-right: 11px solid transparent; border-top: 22px solid #fff; z-index: 3; }
+  canvas#wheel { border-radius: 50%; display: block; }
+  .center-dot { position: absolute; top: 50%; left: 50%; width: 16px; height: 16px; background: #171b38; border: 3px solid #fff; border-radius: 50%; transform: translate(-50%,-50%); z-index: 2; }
+
+  .spin-btn { padding: 12px 52px; border-radius: 8px; border: none; background: #fff; color: #171b38; font-size: 16px; font-weight: 700; cursor: pointer; transition: opacity 0.15s; letter-spacing: 0.3px; }
+  .spin-btn:hover { opacity: 0.85; }
+  .spin-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  .result-box { font-size: 22px; font-weight: 700; min-height: 32px; text-align: center; color: #fff; letter-spacing: 0.3px; }
+  .spin-counter { font-size: 12px; color: rgba(255,255,255,0.38); letter-spacing: 0.5px; }
+
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+  .leg-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: rgba(255,255,255,0.6); }
+  .leg-dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
+
+
+</style>
+
+
+<div class="content">
+
+  <div class="wheel-wrap">
+    <div class="arrow"></div>
+    <canvas id="wheel" width="300" height="300"></canvas>
+    <div class="center-dot"></div>
+  </div>
+
+  <button class="spin-btn" id="spinBtn" onclick="spin()">Girar</button>
+  <div class="result-box" id="result"></div>
+  <div class="spin-counter" id="counter">Giro: 0</div>
+
+  <div class="legend" id="legend"></div>
+
+
+
+</div>
+
+<script>
+const SEGMENTS = [
+  { label: 'Instax Mini', color: '#fc3b58' },
+  { label: 'Bombom',      color: '#006bf6' },
+  { label: 'Power Bank',  color: '#6100c5' },
+  { label: 'Bala',        color: '#171b38', border: true },
+];
+
+// Índices de prêmios especiais
+const INSTAX = 0, BOMBOM = 1, POWERBANK = 2, BALA = 3;
+
+// Giros com resultado forçado
+const FORCED = { 27: POWERBANK, 54: POWERBANK, 81: POWERBANK, 100: INSTAX };
+
+// Nos demais giros, sortear apenas entre Bombom e Bala
+const COMMON = [BOMBOM, BALA];
+
+const N = SEGMENTS.length;
+const ARC = (2 * Math.PI) / N;
+let currentAngle = 0;
+let spinCount = 0;
+let spinning = false;
+
+const canvas = document.getElementById('wheel');
+const ctx = canvas.getContext('2d');
+const cx = 150, cy = 150, r = 140;
+
+function wrapText(ctx, text, x, y, maxW, lineH) {
+  const words = text.split(' ');
+  let line = '';
+  const lines = [];
+  for (const w of words) {
+    const test = line ? line + ' ' + w : w;
+    if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = w; }
+    else line = test;
+  }
+  if (line) lines.push(line);
+  const startY = y - ((lines.length - 1) * lineH) / 2;
+  lines.forEach((l, i) => ctx.fillText(l, x, startY + i * lineH));
+}
+
+function drawWheel(angle) {
+  ctx.clearRect(0, 0, 300, 300);
+  for (let i = 0; i < N; i++) {
+    const start = angle + i * ARC;
+    const end = start + ARC;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, r, start, end);
+    ctx.closePath();
+    ctx.fillStyle = SEGMENTS[i].color;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const mid = start + ARC / 2;
+    ctx.save();
+    ctx.translate(cx + (r * 0.62) * Math.cos(mid), cy + (r * 0.62) * Math.sin(mid));
+    ctx.rotate(mid + Math.PI / 2);
+    ctx.fillStyle = '#fff';
+    ctx.font = '600 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    wrapText(ctx, SEGMENTS[i].label, 0, 0, 78, 16);
+    ctx.restore();
+  }
+}
+
+function buildLegend() {
+  const c = document.getElementById('legend');
+  SEGMENTS.forEach(s => {
+    const div = document.createElement('div');
+    div.className = 'leg-item';
+    div.innerHTML = `<div class="leg-dot" style="background:${s.color};${s.border ? 'border:1px solid rgba(255,255,255,0.3)' : ''}"></div>${s.label}`;
+    c.appendChild(div);
+  });
+}
+
+function spin() {
+  if (spinning) return;
+  spinning = true;
+  document.getElementById('spinBtn').disabled = true;
+  document.getElementById('result').textContent = '';
+
+  spinCount++;
+  document.getElementById('counter').textContent = `Giro: ${spinCount}`;
+
+  let idx;
+  if (FORCED[spinCount] !== undefined) {
+    idx = FORCED[spinCount];
+  } else {
+    idx = COMMON[Math.floor(Math.random() * COMMON.length)];
+  }
+
+  const segCenter = -Math.PI / 2 - idx * ARC - ARC / 2;
+  const normalizedCurrent = currentAngle % (2 * Math.PI);
+  let diff = segCenter - normalizedCurrent;
+  diff = ((diff % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  if (diff < 0.5) diff += 2 * Math.PI;
+  const extraSpins = (5 + Math.floor(Math.random() * 3)) * 2 * Math.PI;
+  const totalDelta = extraSpins + diff;
+
+  const duration = 3200 + Math.random() * 800;
+  const startAngle = currentAngle;
+  let startTime = null;
+
+  function ease(t) { return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2,3)/2; }
+
+  function frame(ts) {
+    if (!startTime) startTime = ts;
+    const elapsed = ts - startTime;
+    const t = Math.min(elapsed / duration, 1);
+    currentAngle = startAngle + totalDelta * ease(t);
+    drawWheel(currentAngle);
+    if (t < 1) {
+      requestAnimationFrame(frame);
+    } else {
+      currentAngle = startAngle + totalDelta;
+      spinning = false;
+      document.getElementById('spinBtn').disabled = false;
+      const label = SEGMENTS[idx].label;
+      const isSpecial = idx === INSTAX || idx === POWERBANK;
+      document.getElementById('result').textContent = isSpecial ? `🎉 ${label}!` : label;
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+drawWheel(currentAngle);
+buildLegend();
+</script>
